@@ -713,6 +713,7 @@ async function doLogin() {
     const result = await api('login', { usuario, password });
     if (result.success && result.token) {
       sessionStorage.setItem('panel_token', result.token);
+      ultimaMarcaActividad = 0; marcarActividad();
       document.getElementById('login-screen').style.display = 'none';
       document.getElementById('app').style.display = 'block';
       loadAll();
@@ -747,9 +748,63 @@ async function logout() {
     } catch (e) { /* si no hay conexión, igual se cierra en este navegador */ }
   }
   sessionStorage.removeItem('panel_token');
+  sessionStorage.removeItem('panel_actividad');
   location.href = '../aula/';   // vuelve al login único
 }
 sessionStorage.removeItem('panel_logueado'); // marca de la versión anterior
+
+/* ---------- Cierre por inactividad ----------
+   Si el panel queda 30 minutos sin usar (sin mover el mouse, tocar ni escribir),
+   la sesión se cierra sola, también en el servidor. 2 minutos antes aparece un aviso. */
+const INACTIVIDAD_MS = 30 * 60 * 1000;
+const AVISO_INACTIVIDAD_MS = 2 * 60 * 1000;
+let ultimaMarcaActividad = 0;
+function marcarActividad() {
+  const ahora = Date.now();
+  if (ahora - ultimaMarcaActividad < 10000) return;      // como mucho cada 10 segundos
+  ultimaMarcaActividad = ahora;
+  try { sessionStorage.setItem('panel_actividad', String(ahora)); } catch (e) {}
+  const aviso = document.getElementById('aviso-inactividad');
+  if (aviso) aviso.style.display = 'none';
+}
+function ultimaActividad() {
+  let t = 0;
+  try { t = Number(sessionStorage.getItem('panel_actividad') || 0); } catch (e) {}
+  return t || Date.now();
+}
+function mostrarAvisoInactividad(segundos) {
+  let aviso = document.getElementById('aviso-inactividad');
+  if (!aviso) {
+    aviso = document.createElement('div');
+    aviso.id = 'aviso-inactividad';
+    aviso.setAttribute('role', 'alert');
+    aviso.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;' +
+      'background:#4A4444;color:#fff;padding:12px 20px;border-radius:4px;font-size:14px;' +
+      'box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:90vw;text-align:center';
+    document.body.appendChild(aviso);
+  }
+  const min = Math.max(1, Math.ceil(segundos / 60));
+  aviso.textContent = 'Por seguridad, la sesión se va a cerrar en ' + min + (min === 1 ? ' minuto' : ' minutos') +
+    ' por falta de uso. Mové el mouse o tocá cualquier tecla para seguir.';
+  aviso.style.display = 'block';
+}
+function revisarInactividad() {
+  if (!getToken()) return;
+  if (operacionEnCurso) { ultimaMarcaActividad = 0; marcarActividad(); return; }   // una operación larga cuenta como uso
+  const quieto = Date.now() - ultimaActividad();
+  if (quieto >= INACTIVIDAD_MS) {
+    try { sessionStorage.setItem('panel_motivo_salida', 'inactividad'); } catch (e) {}
+    logout();
+  } else if (quieto >= INACTIVIDAD_MS - AVISO_INACTIVIDAD_MS) {
+    mostrarAvisoInactividad((INACTIVIDAD_MS - quieto) / 1000);
+  }
+}
+['click', 'keydown', 'mousemove', 'scroll', 'touchstart', 'wheel'].forEach(ev =>
+  document.addEventListener(ev, marcarActividad, { passive: true, capture: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarInactividad(); });
+setInterval(revisarInactividad, 20000);
+if (getToken() && !sessionStorage.getItem('panel_actividad')) marcarActividad();
+
 if (getToken()) {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
