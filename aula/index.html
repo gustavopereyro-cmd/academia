@@ -866,7 +866,7 @@
         body: JSON.stringify({ action: 'login', usuario: email.toLowerCase(), password })
       });
       const r = await res.json();
-      if (r.success && r.token) sessionStorage.setItem('panel_token', r.token);
+      if (r.success && r.token) { sessionStorage.setItem('panel_token', r.token); sessionStorage.setItem('panel_actividad', String(Date.now())); }
       return r || {};
     } catch (e) {
       return {};
@@ -878,7 +878,23 @@
     document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
   });
 
-  function logout() {
+  async function logout() {
+    // Avisa al servidor para que la sesión deje de valer (no solo en este navegador)
+    const token = sessionStorage.getItem('alumno_token');
+    if (token) {
+      try {
+        const control = new AbortController();
+        const corte = setTimeout(() => control.abort(), 4000);
+        await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'logoutAlumno', token }),
+          keepalive: true,
+          signal: control.signal
+        });
+        clearTimeout(corte);
+      } catch (e) { /* si no hay conexión, igual se cierra en este navegador */ }
+    }
     sessionStorage.removeItem('alumno_token');
     sessionStorage.removeItem('alumno_nombre');
     location.reload();
@@ -1956,6 +1972,13 @@
     return true;
   }
   window.addEventListener('hashchange', revisarEnlaceClave);
+  // Si el panel del administrador se cerró por falta de uso, se avisa en el ingreso
+  try {
+    if (sessionStorage.getItem('panel_motivo_salida') === 'inactividad') {
+      sessionStorage.removeItem('panel_motivo_salida');
+      document.getElementById('login-error').textContent = 'La sesión del panel se cerró por falta de uso. Volvé a ingresar.';
+    }
+  } catch (e) {}
   if (!revisarEnlaceClave() && sessionStorage.getItem('alumno_token')) { mostrarApp(); }
 </script>
 
