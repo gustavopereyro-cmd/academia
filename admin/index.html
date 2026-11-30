@@ -729,7 +729,23 @@ async function doLogin() {
 ['login-user', 'login-pass'].forEach(id => {
   document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 });
-function logout() {
+async function logout() {
+  // Avisa al servidor para que la sesión deje de valer (no solo en este navegador)
+  const token = getToken();
+  if (token) {
+    try {
+      const control = new AbortController();
+      const corte = setTimeout(() => control.abort(), 4000);
+      await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'logout', token }),
+        keepalive: true,
+        signal: control.signal
+      });
+      clearTimeout(corte);
+    } catch (e) { /* si no hay conexión, igual se cierra en este navegador */ }
+  }
   sessionStorage.removeItem('panel_token');
   location.href = '../aula/';   // vuelve al login único
 }
